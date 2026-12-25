@@ -103,14 +103,19 @@ class Slipstream_Preload {
 			return;
 		}
 		set_transient( 'slipstream_preload_lock', 1, 4 * MINUTE_IN_SECONDS );
-		$batch = array_splice( $s['queue'], 0, self::BATCH );
-		update_option( self::OPTION, $s, false ); // Claim them first, so a crash can't loop on one URL.
-		foreach ( $batch as $url ) {
-			self::warm( $url );
-			$s['done']++;
-		}
-		$fresh = self::state(); // URLs may have been queued while we worked.
-		$fresh['done']  = $s['done'];
+		// As many small batches as fit in 20 seconds: some servers run the schedule only every 5 minutes.
+		$started = microtime( true );
+		do {
+			$batch = array_splice( $s['queue'], 0, self::BATCH );
+			update_option( self::OPTION, $s, false ); // Claim them first, so a crash can't loop on one URL.
+			foreach ( $batch as $url ) {
+				self::warm( $url );
+				$s['done']++;
+			}
+			$fresh         = self::state(); // URLs may have been queued while we worked.
+			$fresh['done'] = $s['done'];
+			$s             = $fresh;
+		} while ( $s['queue'] && microtime( true ) - $started < 20 );
 		$fresh['total'] = max( $fresh['total'], $s['done'] + count( $fresh['queue'] ) );
 		if ( empty( $fresh['queue'] ) ) {
 			$fresh['finished'] = time();

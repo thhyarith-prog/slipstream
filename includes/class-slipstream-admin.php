@@ -190,10 +190,7 @@ class Slipstream_Admin {
 		}
 		$screen = get_current_screen();
 		if ( get_transient( 'slipstream_welcome' ) && $screen && ! self::on_page() ) {
-			printf( '<div class="notice notice-info is-dismissible"><p><strong>%s</strong> %s <a href="%s">%s</a></p></div>', esc_html__( 'Slipstream is on.', 'slipstream' ), esc_html__( 'Your pages are now cached and preloaded in the background.', 'slipstream' ), esc_url( self::url() ), esc_html__( 'Run a speed test →', 'slipstream' ) );
-		}
-		if ( ! self::on_page() ) {
-			return;
+			printf( '<div class="notice pd-notice notice-info is-dismissible"><p><strong>%s</strong> %s <a href="%s">%s</a></p></div>', esc_html__( 'Slipstream is on.', 'slipstream' ), esc_html__( 'Your pages are now cached and preloaded in the background.', 'slipstream' ), esc_url( self::url() ), esc_html__( 'Run a speed test →', 'slipstream' ) );
 		}
 		if ( isset( $_GET['ss_msg'] ) ) { // phpcs:ignore
 			$m = array(
@@ -205,7 +202,7 @@ class Slipstream_Admin {
 			);
 			$k = sanitize_key( $_GET['ss_msg'] ); // phpcs:ignore
 			if ( isset( $m[ $k ] ) ) {
-				printf( '<div class="notice notice-success is-dismissible"><p>%s</p></div>', esc_html( $m[ $k ] ) );
+				printf( '<div class="notice pd-notice notice-success is-dismissible"><p>%s</p></div>', esc_html( $m[ $k ] ) );
 			}
 		}
 	}
@@ -346,20 +343,56 @@ class Slipstream_Admin {
 		$s    = Slipstream_Settings::all();
 		$page = admin_url( 'admin.php?page=slipstream' );
 		$out  = array();
-		$out[] = array( 'id' => 'page_cache', 'status' => $s['cache'] ? 'pass' : 'fail', 'severity' => 'medium', 'title' => __( 'Pages are cached', 'slipstream' ), 'detail' => $s['cache'] ? '' : __( 'Every visit makes WordPress build the page again. Turn the page cache on.', 'slipstream' ), 'fix_url' => $page . '&tab=cache' );
+		$pre   = Slipstream_Preload::state();
+		list( $stored ) = Slipstream_Cache::stats();
+		if ( ! $stored ) {
+			delete_transient( 'slipstream_stats' ); // The remembered number may be from just after a clean-up.
+			list( $stored ) = Slipstream_Cache::stats();
+		}
+		$empty = $s['cache'] && ! $stored && $pre['finished'] && $pre['done'] > 0; // Every page was visited, none was kept.
+		$out[] = array( 'id' => 'page_cache', 'status' => $empty ? 'warn' : ( $s['cache'] ? 'pass' : 'fail' ), 'severity' => 'medium', 'title' => __( 'Pages are cached', 'slipstream' ), 'bad_title' => $empty ? __( 'The page cache is on but stays empty', 'slipstream' ) : __( 'Pages are not cached', 'slipstream' ), 'detail' => $empty ? __( 'Slipstream visited your pages and could store none of them. Run the speed test on its screen to see why.', 'slipstream' ) : ( $s['cache'] ? '' : __( 'Every visit makes WordPress build the page again. Turn the page cache on.', 'slipstream' ) ), 'fix_url' => $page . '&tab=cache' );
 		if ( $s['cache'] ) {
 			$state = Slipstream_Cache::dropin_state();
+			$rival = self::rival();
+			if ( $rival && 'foreign' !== $state ) {
+				/* translators: %s: plugin name */
+				$out[] = array( 'id' => 'cache_conflict', 'status' => 'warn', 'severity' => 'medium', 'title' => __( 'Only one caching plugin is active', 'slipstream' ), 'bad_title' => __( 'Two caching plugins are active', 'slipstream' ), 'detail' => sprintf( __( '%s is active too. If it also stores pages, visitors can see old versions after you clear only one of the two. Keep one caching plugin.', 'slipstream' ), $rival ), 'fix_url' => admin_url( 'plugins.php' ) );
+			}
 			if ( 'foreign' === $state ) {
-				$out[] = array( 'id' => 'cache_conflict', 'status' => 'warn', 'severity' => 'medium', 'title' => __( 'Only one caching plugin is active', 'slipstream' ), 'detail' => __( 'Another caching plugin owns the page-cache file, so Slipstream runs in its slower standard mode. Keep one caching plugin.', 'slipstream' ), 'fix_url' => admin_url( 'plugins.php' ) );
+				$out[] = array( 'id' => 'cache_conflict', 'status' => 'warn', 'severity' => 'medium', 'title' => __( 'Only one caching plugin is active', 'slipstream' ), 'bad_title' => __( 'Two caching plugins are active', 'slipstream' ), 'detail' => __( 'Another caching plugin owns the page-cache file, so Slipstream runs in its slower standard mode. Keep one caching plugin.', 'slipstream' ), 'fix_url' => admin_url( 'plugins.php' ) );
 			} elseif ( ! is_multisite() && ! Slipstream_Cache::dropin_active() ) {
-				$out[] = array( 'id' => 'cache_fast', 'status' => 'warn', 'severity' => 'low', 'title' => __( 'Cached pages skip WordPress entirely', 'slipstream' ), 'detail' => __( 'Slipstream couldn\'t switch on its fast mode (wp-config.php isn\'t writable). Cached pages still help, just a little less.', 'slipstream' ), 'fix_url' => $page );
+				$out[] = array( 'id' => 'cache_fast', 'status' => 'warn', 'severity' => 'low', 'title' => __( 'Cached pages skip WordPress entirely', 'slipstream' ), 'bad_title' => __( 'Fast mode is off', 'slipstream' ), 'detail' => __( 'Slipstream couldn\'t switch on its fast mode (wp-config.php isn\'t writable). Cached pages still help, just a little less.', 'slipstream' ), 'fix_url' => $page );
 			}
 		}
 		$revisions = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'revision'" ); // phpcs:ignore
 		$spam      = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments} WHERE comment_approved IN ('spam','trash')" ); // phpcs:ignore
 		$clutter   = $revisions + $spam;
-		$out[]     = array( 'id' => 'db_clutter', 'status' => $clutter > 2000 ? 'warn' : 'pass', 'severity' => 'low', 'title' => __( 'The database is tidy', 'slipstream' ), 'detail' => $clutter > 2000 ? sprintf( __( '%s old revisions and deleted or spam comments slow the database down.', 'slipstream' ), number_format_i18n( $clutter ) ) : '', 'fix_url' => $page . '&tab=database', 'fix_label' => __( 'Clean up', 'slipstream' ) );
+		$out[]     = array( 'id' => 'db_clutter', 'status' => $clutter > 2000 ? 'warn' : 'pass', 'severity' => 'low', 'title' => __( 'The database is tidy', 'slipstream' ), 'bad_title' => __( 'The database has old clutter', 'slipstream' ), 'detail' => $clutter > 2000 ? sprintf( __( '%s old revisions and deleted or spam comments slow the database down.', 'slipstream' ), number_format_i18n( $clutter ) ) : '', 'fix_url' => $page . '&tab=database', 'fix_label' => __( 'Clean up', 'slipstream' ) );
 		return $out;
+	}
+
+	/** The name of another active plugin that stores whole pages, or ''. Not all of them leave a drop-in file to spot. */
+	private static function rival() {
+		$known  = array(
+			'litespeed-cache/litespeed-cache.php'         => 'LiteSpeed Cache',
+			'wp-rocket/wp-rocket.php'                     => 'WP Rocket',
+			'w3-total-cache/w3-total-cache.php'           => 'W3 Total Cache',
+			'wp-super-cache/wp-cache.php'                 => 'WP Super Cache',
+			'wp-fastest-cache/wpFastestCache.php'         => 'WP Fastest Cache',
+			'sg-cachepress/sg-cachepress.php'             => 'SiteGround Optimizer',
+			'breeze/breeze.php'                           => 'Breeze',
+			'cache-enabler/cache-enabler.php'             => 'Cache Enabler',
+			'hummingbird-performance/wp-hummingbird.php'  => 'Hummingbird',
+			'swift-performance-lite/performance.php'      => 'Swift Performance',
+			'powered-cache/powered-cache.php'             => 'Powered Cache',
+			'nitropack/main.php'                          => 'NitroPack',
+		);
+		$active = (array) get_option( 'active_plugins', array() );
+		if ( is_multisite() ) {
+			$active = array_merge( $active, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		}
+		$found = array_intersect_key( $known, array_flip( $active ) );
+		return $found ? reset( $found ) : '';
 	}
 
 	/** Numbers for the Prasat Digital dashboard (Prasat_Hub::render). */

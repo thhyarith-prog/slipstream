@@ -3,7 +3,7 @@ Tags: cache, performance, speed, minify, lazy load
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.0.9
+Stable tag: 1.0.10
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -52,6 +52,23 @@ The advanced-cache.php drop-in, the WP_CACHE line, the .htaccess rules and every
 * Interface fonts: Inter (The Inter Project Authors) and Noto Sans Khmer (Google), SIL Open Font License 1.1, bundled in assets/fonts.
 
 == Changelog ==
+
+= 1.0.10 =
+* Security: pages that set a cookie, use a session or a "recently viewed" list are never stored, and a made-up address or proxy header can't end up on everyone's page.
+* Fixed: stored pages are renewed after changes to menus, templates, categories and authors, and when a page is moved or trashed.
+* Fixed: wp-config.php is changed safely (permissions, links and "declare" lines are kept, and the copy can't be read from the web).
+* Fixed: database clean-up keeps autosaves and "Add new" screens that are still open.
+* Fixed: minifying leaves code, preformatted text and comments alone. YouTube playlists and live streams keep working.
+* Fixed: on multisite each site uses its own settings.
+* Improved: preloading does as many pages as fit in 20 seconds per run, and continues after a crash.
+* Improved: warns about a second caching plugin and about a page cache that stays empty. "Cache cleared" is shown on every admin screen.
+Shared dashboard
+* New: before "Optimize with AI" changes anything it shows the list of what will be fixed: back up and fix, only write the plan, or cancel.
+* Fixed: fixes made before a dropped connection are kept in the list with their Undo button; two clicks at once can't run it twice; Undo works without a Premium key and leaves settings alone that you changed yourself since.
+* Fixed: failed checks now say what is wrong ("Pages are not cached") instead of repeating the goal, and a late task schedule (WP-Cron) is reported.
+* Fixed: updates are still offered when GitHub is briefly busy, and for family plugins that are switched off.
+* Improved: notices from other plugins are folded into one line. Clearer keyboard focus, screen-reader names, Khmer text and phone layout (no sideways scrolling).
+* Improved: deleting the last Prasat Digital plugin also removes the Premium key and the dashboard's data.
 
 = 1.0.9 =
 * Improved: links to a plugin now open its own section of prasatdigital.com/plugins (overview cards, dashboard tiles, the health check and "Visit plugin site").

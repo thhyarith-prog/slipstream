@@ -65,9 +65,11 @@
 	if ( card ) {
 		var speedBtn = card.querySelector( '[data-act="speed"]' );
 		speedBtn.addEventListener( 'click', function () {
+			if ( speedBtn.getAttribute( 'aria-busy' ) === 'true' ) { // Not "disabled": that would drop the keyboard focus.
+				return;
+			}
 			var warn = card.querySelector( '[data-k="warn"]' );
 			warn.hidden = true;
-			speedBtn.disabled = true;
 			speedBtn.setAttribute( 'aria-busy', 'true' );
 			set( card, 'when', t.testing );
 			post( 'slipstream_speed' )
@@ -90,7 +92,6 @@
 					warn.hidden = false;
 				} )
 				.then( function () {
-					speedBtn.disabled = false;
 					speedBtn.removeAttribute( 'aria-busy' );
 				} );
 		} );
