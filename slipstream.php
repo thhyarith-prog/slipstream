@@ -89,7 +89,7 @@ final class Slipstream {
 			if ( Slipstream_Settings::get( 'browser_cache' ) ) {
 				Slipstream_Htaccess::apply( true );
 			}
-			update_option( 'slipstream_version', SLIPSTREAM_VERSION, false );
+			update_option( 'slipstream_version', SLIPSTREAM_VERSION, true );
 		} elseif ( is_admin() && ! get_transient( 'slipstream_repair' ) && Slipstream_Cache::needs_repair() ) {
 			// E.g. another caching plugin was just removed, or the site moved to another folder.
 			set_transient( 'slipstream_repair', 1, 10 * MINUTE_IN_SECONDS );
@@ -106,7 +106,7 @@ final class Slipstream {
 			Slipstream_Htaccess::apply( true );
 		}
 		Slipstream_Database::reschedule();
-		update_option( 'slipstream_version', SLIPSTREAM_VERSION, false );
+		update_option( 'slipstream_version', SLIPSTREAM_VERSION, true );
 		set_transient( 'slipstream_welcome', 1, HOUR_IN_SECONDS );
 		if ( Slipstream_Settings::get( 'preload' ) ) {
 			Slipstream_Preload::queue();
