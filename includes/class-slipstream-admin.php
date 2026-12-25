@@ -351,7 +351,7 @@ class Slipstream_Admin {
 			$state = Slipstream_Cache::dropin_state();
 			if ( 'foreign' === $state ) {
 				$out[] = array( 'id' => 'cache_conflict', 'status' => 'warn', 'severity' => 'medium', 'title' => __( 'Only one caching plugin is active', 'slipstream' ), 'detail' => __( 'Another caching plugin owns the page-cache file, so Slipstream runs in its slower standard mode. Keep one caching plugin.', 'slipstream' ), 'fix_url' => admin_url( 'plugins.php' ) );
-			} elseif ( ! Slipstream_Cache::dropin_active() ) {
+			} elseif ( ! is_multisite() && ! Slipstream_Cache::dropin_active() ) {
 				$out[] = array( 'id' => 'cache_fast', 'status' => 'warn', 'severity' => 'low', 'title' => __( 'Cached pages skip WordPress entirely', 'slipstream' ), 'detail' => __( 'Slipstream couldn\'t switch on its fast mode (wp-config.php isn\'t writable). Cached pages still help, just a little less.', 'slipstream' ), 'fix_url' => $page );
 			}
 		}

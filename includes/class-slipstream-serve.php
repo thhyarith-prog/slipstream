@@ -109,6 +109,25 @@ if ( ! class_exists( 'Slipstream_Serve' ) ) {
 			return ( ! empty( $_SERVER['HTTPS'] ) && 'off' !== strtolower( (string) $_SERVER['HTTPS'] ) ) || ( isset( $_SERVER['SERVER_PORT'] ) && 443 === (int) $_SERVER['SERVER_PORT'] ) || ( isset( $_SERVER['HTTP_X_FORWARDED_PROTO'] ) && 'https' === strtolower( (string) $_SERVER['HTTP_X_FORWARDED_PROTO'] ) );
 		}
 
+		/**
+		 * Folder for a decoded URL path. Each part with non-ASCII (e.g. Khmer) or unusual characters
+		 * gets a short unique name of its own, so /khmer-name/page/2/ still sits inside /khmer-name/.
+		 */
+		public static function safe_path( $path ) {
+			$out = array();
+			foreach ( explode( '/', trim( $path, '/' ) ) as $part ) {
+				if ( '' !== $part ) {
+					$out[] = preg_match( '#[^A-Za-z0-9_\-.~@+]#', $part ) || strlen( $part ) > 180 ? '_h' . md5( $part ) : $part;
+				}
+			}
+			return implode( '/', $out );
+		}
+
+		/** Response headers worth repeating when the stored copy is sent. */
+		public static function keep_header( $line ) {
+			return 1 === preg_match( '/^(x-frame-options|x-content-type-options|x-robots-tag|x-permitted-cross-domain-policies|strict-transport-security|referrer-policy|permissions-policy|content-security-policy|content-security-policy-report-only|content-language|cross-origin-[a-z-]+|reporting-endpoints)\s*:/i', $line ) && false === strpbrk( $line, "\r\n" );
+		}
+
 		/** Absolute file name (without extension) of this request's cached page. */
 		public static function file( array $c ) {
 			$host = self::host();
@@ -116,10 +135,7 @@ if ( ! class_exists( 'Slipstream_Serve' ) ) {
 			if ( '' === $host || null === $path ) {
 				return '';
 			}
-			$path = trim( $path, '/' );
-			if ( '' !== $path && preg_match( '#[^A-Za-z0-9_\-./~@+]#', $path ) ) {
-				$path = '_h/' . md5( $path ); // Non-ASCII (e.g. Khmer slugs) or unusual characters: a safe, unique name.
-			}
+			$path = self::safe_path( $path );
 			$path = '' === $path ? '' : '/' . $path;
 			$name = 'index' . ( self::https() ? '-https' : '' );
 			if ( ! empty( $c['mobile'] ) && preg_match( self::MOBILE, isset( $_SERVER['HTTP_USER_AGENT'] ) ? (string) $_SERVER['HTTP_USER_AGENT'] : '' ) ) {
@@ -145,6 +161,12 @@ if ( ! class_exists( 'Slipstream_Serve' ) ) {
 			$head = isset( $_SERVER['REQUEST_METHOD'] ) && 'HEAD' === strtoupper( (string) $_SERVER['REQUEST_METHOD'] );
 			$gz   = $file . '.html.gz';
 			$use_gz = function_exists( 'ini_get' ) && ! ini_get( 'zlib.output_compression' ) && isset( $_SERVER['HTTP_ACCEPT_ENCODING'] ) && false !== stripos( (string) $_SERVER['HTTP_ACCEPT_ENCODING'], 'gzip' ) && is_readable( $gz );
+			$kept = is_file( $file . '.headers.json' ) ? json_decode( (string) @file_get_contents( $file . '.headers.json' ), true ) : null; // phpcs:ignore
+			foreach ( is_array( $kept ) ? $kept : array() as $line ) {
+				if ( is_string( $line ) && self::keep_header( $line ) ) {
+					header( $line, false );
+				}
+			}
 			header( 'Content-Type: text/html; charset=UTF-8' );
 			header( 'X-Slipstream: HIT' );
 			header( 'Cache-Control: no-cache, must-revalidate, max-age=0' );

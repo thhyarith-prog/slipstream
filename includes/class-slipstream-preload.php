@@ -93,11 +93,16 @@ class Slipstream_Preload {
 
 	/** Cron worker: warm a batch, then schedule the next one. */
 	public static function run() {
+		// Book the next run first: if this one is cut off, the queue still moves on.
+		wp_clear_scheduled_hook( self::HOOK );
+		$s = self::state();
+		if ( $s['queue'] ) {
+			wp_schedule_single_event( time() + 5 * MINUTE_IN_SECONDS, self::HOOK );
+		}
 		if ( get_transient( 'slipstream_preload_lock' ) ) {
 			return;
 		}
-		set_transient( 'slipstream_preload_lock', 1, 120 );
-		$s     = self::state();
+		set_transient( 'slipstream_preload_lock', 1, 4 * MINUTE_IN_SECONDS );
 		$batch = array_splice( $s['queue'], 0, self::BATCH );
 		update_option( self::OPTION, $s, false ); // Claim them first, so a crash can't loop on one URL.
 		foreach ( $batch as $url ) {
@@ -109,7 +114,9 @@ class Slipstream_Preload {
 		$fresh['total'] = max( $fresh['total'], $s['done'] + count( $fresh['queue'] ) );
 		if ( empty( $fresh['queue'] ) ) {
 			$fresh['finished'] = time();
+			wp_clear_scheduled_hook( self::HOOK );
 		} else {
+			wp_clear_scheduled_hook( self::HOOK );
 			wp_schedule_single_event( time() + 10, self::HOOK );
 		}
 		update_option( self::OPTION, $fresh, false );

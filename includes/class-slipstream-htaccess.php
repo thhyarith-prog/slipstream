@@ -25,7 +25,6 @@ class Slipstream_Htaccess {
 		return array(
 			'<IfModule mod_expires.c>',
 			'ExpiresActive On',
-			'ExpiresDefault "access plus 1 month"',
 			'ExpiresByType text/html "access plus 0 seconds"',
 			'ExpiresByType text/css "access plus 1 year"',
 			'ExpiresByType application/javascript "access plus 1 year"',
@@ -59,7 +58,7 @@ class Slipstream_Htaccess {
 
 	/** Write or remove the rules. Returns true when the file now matches the setting. */
 	public static function apply( $on ) {
-		if ( ! self::supported() ) {
+		if ( $on && ! self::supported() ) { // Removing always works, also from the command line.
 			return false;
 		}
 		require_once ABSPATH . 'wp-admin/includes/misc.php';

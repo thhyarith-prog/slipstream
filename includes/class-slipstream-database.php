@@ -12,6 +12,14 @@ class Slipstream_Database {
 
 	const HOOK = 'slipstream_db_cleanup';
 
+	/** Autosaves are kept: they can hold typing that was never saved. */
+	const OLD_REVISIONS = "post_type = 'revision' AND post_name NOT LIKE '%-autosave-v1'";
+
+	/** A newer auto-draft may be an "Add new" screen somebody still has open (WordPress waits a week too). */
+	private static function week_ago() {
+		return gmdate( 'Y-m-d H:i:s', current_time( 'timestamp' ) - WEEK_IN_SECONDS ); // phpcs:ignore
+	}
+
 	public static function init() {
 		add_action( self::HOOK, array( __CLASS__, 'scheduled' ) );
 		add_action( 'slipstream_settings_updated', array( __CLASS__, 'reschedule' ) );
@@ -40,8 +48,8 @@ class Slipstream_Database {
 		global $wpdb;
 		$now = time();
 		$c   = array(
-			'revisions'      => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type = 'revision'" ),
-			'auto_drafts'    => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'auto-draft'" ),
+			'revisions'      => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE " . self::OLD_REVISIONS ),
+			'auto_drafts'    => (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'auto-draft' AND post_date < %s", self::week_ago() ) ),
 			'trash_posts'    => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'trash'" ),
 			'spam_comments'  => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments} WHERE comment_approved = 'spam'" ),
 			'trash_comments' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->comments} WHERE comment_approved = 'trash'" ),
@@ -60,11 +68,11 @@ class Slipstream_Database {
 		foreach ( $items as $item ) {
 			switch ( $item ) {
 				case 'revisions':
-					$ids           = $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_type = 'revision' LIMIT 5000" );
+					$ids           = $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE " . self::OLD_REVISIONS . ' LIMIT 5000' );
 					$done[ $item ] = self::delete_posts( $ids );
 					break;
 				case 'auto_drafts':
-					$ids           = $wpdb->get_col( "SELECT ID FROM {$wpdb->posts} WHERE post_status = 'auto-draft' LIMIT 5000" );
+					$ids           = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_status = 'auto-draft' AND post_date < %s LIMIT 5000", self::week_ago() ) );
 					$done[ $item ] = self::delete_posts( $ids );
 					break;
 				case 'trash_posts':

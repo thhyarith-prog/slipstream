@@ -31,7 +31,7 @@ Prasat_Updater::register( __FILE__, 'thhyarith-prog/slipstream' );
  * Fallback serving: when the advanced-cache.php drop-in isn't active (another cache plugin owns
  * it, or wp-config.php is read-only), send cached pages as soon as this plugin loads.
  */
-if ( ! defined( 'SLIPSTREAM_DROPIN' ) && is_file( WP_CONTENT_DIR . '/cache/slipstream-config.php' ) ) {
+if ( ! defined( 'SLIPSTREAM_DROPIN' ) && ! is_multisite() && is_file( WP_CONTENT_DIR . '/cache/slipstream-config.php' ) ) {
 	$slipstream_config = include WP_CONTENT_DIR . '/cache/slipstream-config.php';
 	if ( is_array( $slipstream_config ) && ! empty( $slipstream_config['enabled'] ) ) {
 		require_once SLIPSTREAM_DIR . 'includes/class-slipstream-serve.php';
@@ -44,6 +44,9 @@ foreach ( array( 'serve', 'util', 'settings', 'cache', 'preload', 'optimize', 't
 	require_once SLIPSTREAM_DIR . 'includes/class-slipstream-' . $slipstream_file . '.php';
 }
 unset( $slipstream_file );
+if ( is_multisite() ) {
+	Slipstream_Serve::serve( Slipstream_Cache::config() ); // Each site by its own settings.
+}
 if ( is_admin() || wp_doing_ajax() ) {
 	require_once SLIPSTREAM_DIR . 'includes/class-slipstream-admin.php';
 	require_once SLIPSTREAM_DIR . 'includes/prasat-hub.php';
@@ -80,9 +83,17 @@ final class Slipstream {
 		if ( ! wp_next_scheduled( 'slipstream_cleanup' ) ) {
 			wp_schedule_event( time() + HOUR_IN_SECONDS, 'hourly', 'slipstream_cleanup' );
 		}
-		if ( get_option( 'slipstream_version' ) !== SLIPSTREAM_VERSION || ! is_file( Slipstream_Cache::config_file() ) ) {
+		if ( get_option( 'slipstream_version' ) !== SLIPSTREAM_VERSION ) {
 			Slipstream_Cache::install();
+			Slipstream_Cache::purge_all(); // The way pages are stored may have changed.
+			if ( Slipstream_Settings::get( 'browser_cache' ) ) {
+				Slipstream_Htaccess::apply( true );
+			}
 			update_option( 'slipstream_version', SLIPSTREAM_VERSION, false );
+		} elseif ( is_admin() && ! get_transient( 'slipstream_repair' ) && Slipstream_Cache::needs_repair() ) {
+			// E.g. another caching plugin was just removed, or the site moved to another folder.
+			set_transient( 'slipstream_repair', 1, 10 * MINUTE_IN_SECONDS );
+			Slipstream_Cache::install();
 		}
 	}
 
@@ -140,7 +151,8 @@ final class Slipstream {
 			)
 		);
 		if ( ! is_admin() ) {
-			$here = home_url( isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/' );
+			$home = wp_parse_url( home_url() ); // REQUEST_URI already contains a subfolder such as /blog.
+			$here = $home['scheme'] . '://' . $home['host'] . ( isset( $home['port'] ) ? ':' . $home['port'] : '' ) . ( isset( $_SERVER['REQUEST_URI'] ) ? esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '/' );
 			$bar->add_node(
 				array(
 					'parent' => 'slipstream',

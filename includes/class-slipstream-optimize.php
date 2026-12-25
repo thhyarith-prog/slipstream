@@ -39,14 +39,20 @@ class Slipstream_Optimize {
 	}
 
 	public static function process( $html ) {
-		$s = Slipstream_Settings::all();
+		$original     = $html;
+		$s            = Slipstream_Settings::all();
+		$minify       = ! empty( $s['minify_html'] );
 		self::$blocks = array();
 
 		$html = self::scripts( $html, $s );
-		// Protect code and preformatted text from every HTML edit below.
+		// Protect code and preformatted text from every HTML edit below. Comments are matched here as
+		// well, so a tag name mentioned inside a comment is never mistaken for a real tag.
 		$html = preg_replace_callback(
-			'#<(script|style|pre|textarea)\b[^>]*>.*?</\1\s*>#is',
-			function ( $m ) {
+			'#<!--.*?-->|<(script|style|pre|textarea)\b[^>]*>.*?</\1\s*>#is',
+			function ( $m ) use ( $minify ) {
+				if ( $minify && empty( $m[1] ) && ! preg_match( '#^<!--\s*(\[|<!|/?noindex|esi\b)#i', $m[0] ) ) {
+					return '';
+				}
 				$key                  = "\x1A" . count( self::$blocks ) . "\x1A";
 				self::$blocks[ $key ] = $m[0];
 				return $key;
@@ -54,16 +60,14 @@ class Slipstream_Optimize {
 			$html
 		);
 		if ( null === $html ) {
-			return func_get_arg( 0 ); // Regex limit hit on a huge page: leave it untouched.
+			self::$blocks = array();
+			return $original; // Regex limit hit on a huge page: leave it untouched.
 		}
-		if ( $s['youtube_facade'] ) {
-			$html = self::youtube( $html );
-		}
-		if ( $s['lazy_media'] ) {
-			$html = self::lazy( $html );
-		}
-		if ( $s['minify_html'] ) {
-			$html = self::minify( $html );
+		foreach ( array( 'youtube_facade' => 'youtube', 'lazy_media' => 'lazy', 'minify_html' => 'minify' ) as $setting => $step ) {
+			if ( $s[ $setting ] ) {
+				$out  = self::$step( $html );
+				$html = is_string( $out ) && '' !== $out ? $out : $html;
+			}
 		}
 		$html = strtr( $html, self::$blocks );
 		self::$blocks = array();
@@ -100,14 +104,17 @@ class Slipstream_Optimize {
 		$deferring = false;
 		$delayed   = 0;
 		$out = preg_replace_callback(
-			'#(<script\b[^>]*>)(.*?)(</script\s*>)#is',
+			'#<!--.*?-->|(<script\b[^>]*>)(.*?)(</script\s*>)#is',
 			function ( $m ) use ( $s, &$deferring, &$delayed ) {
+				if ( empty( $m[1] ) ) {
+					return $m[0]; // A comment, whatever it mentions.
+				}
 				list( $all, $open, $body, $close ) = $m;
 				$type = strtolower( trim( (string) self::attr( $open, 'type' ) ) );
 				if ( '' !== $type && ! in_array( $type, array( 'text/javascript', 'application/javascript', 'module', 'text/ecmascript' ), true ) ) {
 					return $all; // JSON-LD, templates, import maps…
 				}
-				if ( self::has_attr( $open, 'data-slipstream-skip' ) || self::has_attr( $open, 'data-no-optimize' ) ) {
+				if ( self::has_attr( $open, 'data-slipstream-skip' ) || self::has_attr( $open, 'data-no-optimize' ) || self::has_attr( $open, 'nomodule' ) ) {
 					return $all;
 				}
 				$src = self::attr( $open, 'src' );
@@ -159,8 +166,8 @@ class Slipstream_Optimize {
 	private static function delay_loader( $timeout ) {
 		$js = <<<'JS'
 (function(){var d=document,w=window,done=0,ev=['keydown','mousedown','mousemove','touchstart','touchmove','wheel','scroll'],o={passive:true};
-function go(){if(done)return;done=1;ev.forEach(function(e){w.removeEventListener(e,go,o)});var l=[].slice.call(d.querySelectorAll('script[type="slipstream/delay"]')),i=0;
-(function next(){if(i>=l.length){if(d.readyState!=='loading'){d.dispatchEvent(new Event('DOMContentLoaded',{bubbles:true}))}if(d.readyState==='complete'){w.dispatchEvent(new Event('load'))}return}
+function go(){if(done)return;if(d.readyState==='loading'){d.addEventListener('DOMContentLoaded',go);return}done=1;ev.forEach(function(e){w.removeEventListener(e,go,o)});var l=[].slice.call(d.querySelectorAll('script[type="slipstream/delay"]')),i=0;
+(function next(){if(i>=l.length){d.dispatchEvent(new Event('DOMContentLoaded',{bubbles:true}));if(d.readyState==='complete'){w.dispatchEvent(new Event('load'))}return}
 var a=l[i++],s=d.createElement('script'),src=a.getAttribute('data-slipstream-src');[].slice.call(a.attributes).forEach(function(t){if(['type','data-type','data-slipstream-src'].indexOf(t.name)<0)s.setAttribute(t.name,t.value)});
 if(a.getAttribute('data-type'))s.type=a.getAttribute('data-type');if(src){s.onload=s.onerror=next;s.src=src;a.parentNode.replaceChild(s,a)}else{s.text=a.text;a.parentNode.replaceChild(s,a);next()}})()}
 ev.forEach(function(e){w.addEventListener(e,go,o)});TIMEOUT})();
@@ -173,7 +180,7 @@ JS;
 	private static function lazy( $html ) {
 		$n = 0;
 		$html = preg_replace_callback(
-			'#<img\b[^>]*>#i',
+			'#<img\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>#i',
 			function ( $m ) use ( &$n ) {
 				$tag = $m[0];
 				$n++;
@@ -187,7 +194,7 @@ JS;
 			$html
 		);
 		return preg_replace_callback(
-			'#<iframe\b[^>]*>#i',
+			'#<iframe\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>#i',
 			function ( $m ) {
 				return self::has_attr( $m[0], 'loading' ) || self::has_attr( $m[0], 'data-no-lazy' ) ? $m[0] : preg_replace( '#>$#', ' loading="lazy">', $m[0], 1 );
 			},
@@ -199,13 +206,14 @@ JS;
 	private static function youtube( $html ) {
 		$used = false;
 		$html = preg_replace_callback(
-			'#<iframe\b[^>]*\ssrc=(["\'])(?:https?:)?//(?:www\.)?(?:youtube\.com|youtube-nocookie\.com)/embed/([A-Za-z0-9_\-]{11})([^"\']*)\1[^>]*>\s*</iframe>#i',
+			'#<iframe\b[^>]*\ssrc=(["\'])(?:https?:)?//(?:www\.)?(?:youtube\.com|youtube-nocookie\.com)/embed/(?!videoseries|live_stream)([A-Za-z0-9_\-]{11})([^"\']*)\1[^>]*>\s*</iframe>#i',
 			function ( $m ) use ( &$used ) {
 				$used  = true;
 				$id    = $m[2];
 				$title = (string) self::attr( $m[0], 'title' );
 				$sep   = false === strpos( $m[3], '?' ) ? '?' : '&';
-				$frame = preg_replace( '#\ssrc=(["\']).*?\1#i', ' src="' . esc_url( 'https://www.youtube' . ( false !== stripos( $m[0], 'nocookie' ) ? '-nocookie' : '' ) . '.com/embed/' . $id . html_entity_decode( $m[3] ) . $sep . 'autoplay=1' ) . '"', $m[0], 1 );
+				$src   = ' src="' . esc_url( 'https://www.youtube' . ( false !== stripos( $m[0], 'nocookie' ) ? '-nocookie' : '' ) . '.com/embed/' . $id . html_entity_decode( $m[3] ) . $sep . 'autoplay=1' ) . '"';
+				$frame = preg_replace( '#\ssrc=(["\']).*?\1#i', addcslashes( $src, '\\$' ), $m[0], 1 );
 				$frame = preg_replace( '#\sloading=(["\']).*?\1#i', '', $frame );
 				$label = $title ? sprintf( /* translators: %s: video title */ __( 'Play video: %s', 'slipstream' ), $title ) : __( 'Play video', 'slipstream' );
 				return '<div class="ss-yt"><template>' . $frame . '</template><img src="https://i.ytimg.com/vi/' . $id . '/hqdefault.jpg" alt="' . esc_attr( $title ) . '" loading="lazy" decoding="async"><button type="button" class="ss-yt__play" aria-label="' . esc_attr( $label ) . '"></button></div>';
@@ -224,7 +232,7 @@ JS;
 	/* ===================================================== hints, CDN, minify */
 
 	private static function inject_head( $html, $snippet ) {
-		$out = preg_replace( '#</head>#i', $snippet . '</head>', $html, 1, $n );
+		$out = preg_replace( '#</head>#i', addcslashes( $snippet, '\\$' ) . '</head>', $html, 1, $n );
 		return $n ? $out : $html;
 	}
 
@@ -246,7 +254,7 @@ JS;
 			return $html;
 		}
 		// As early as possible: right after <head …>.
-		$out = preg_replace( '#<head\b[^>]*>#i', '$0' . $links, $html, 1, $n );
+		$out = preg_replace( '#<head\b[^>]*>#i', '$0' . addcslashes( $links, '\\$' ), $html, 1, $n );
 		return $n ? $out : $html;
 	}
 
@@ -262,11 +270,9 @@ JS;
 		return null === $out ? $html : $out;
 	}
 
-	/** Remove comments and runs of whitespace; one space or newline is always kept. */
+	/** Remove runs of whitespace (comments are already gone, see process()); one space or newline is always kept. */
 	private static function minify( $html ) {
-		$out = preg_replace( '#<!--(?!\s*\[|\s*<!|\s*noindex|\s*/?noindex).*?-->#s', '', $html );
-		$out = null === $out ? $html : $out;
-		$out = preg_replace( '#[ \t]*\r?\n\s*#', "\n", $out );
+		$out = preg_replace( '#[ \t]*\r?\n\s*#', "\n", $html );
 		$out = preg_replace( '#[ \t]{2,}#', ' ', $out );
 		return null === $out ? $html : $out;
 	}
