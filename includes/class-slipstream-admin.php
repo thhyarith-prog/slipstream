@@ -402,6 +402,8 @@ class Slipstream_Admin {
 		return array(
 			'tiles' => array(
 				array(
+					/* translators: %s: number of pages */
+					'line'  => $on ? sprintf( _n( 'Cache is on. %s page is ready.', 'Cache is on. %s pages are ready.', $pages, 'slipstream' ), number_format_i18n( $pages ) ) : __( 'Cache is off, so pages are built on every visit.', 'slipstream' ),
 					'area'  => __( 'Speed', 'slipstream' ),
 					'value' => $on ? number_format_i18n( $pages ) : __( 'Off', 'slipstream' ),
 					'label' => $on ? __( 'pages cached', 'slipstream' ) : __( 'page cache', 'slipstream' ),
